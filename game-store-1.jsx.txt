@@ -1,0 +1,659 @@
+import React, { useState, useEffect, useCallback } from "react";
+import {
+  Lock, Plus, Trash2, Tag, Store, LogOut, Search, Package,
+  X, ExternalLink, Gamepad2, Pencil, ShieldCheck, Coins, AlertCircle
+} from "lucide-react";
+
+const COLORS = {
+  bg: "#14121f",
+  surface: "#1c1930",
+  surface2: "#262238",
+  border: "#332c4d",
+  text: "#f2efe9",
+  textDim: "#a9a3c2",
+  gold: "#e8a33d",
+  teal: "#2fb8a6",
+  danger: "#e0625c",
+};
+
+const CATEGORIES = [
+  { name: "Action", color: "#e0625c" },
+  { name: "RPG", color: "#8b6fd6" },
+  { name: "Strategy", color: "#4f9ddb" },
+  { name: "Sports", color: "#5cc98a" },
+  { name: "Indie", color: "#e8a33d" },
+  { name: "Racing", color: "#e0699c" },
+];
+
+const catColor = (name) => CATEGORIES.find((c) => c.name === name)?.color || COLORS.gold;
+
+const SEED_GAMES = [
+  { id: "g1", title: "Ashfall Chronicles", category: "RPG", price: 39.99, shopifyUrl: "https://yourstore.myshopify.com/products/ashfall-chronicles", blurb: "A sprawling dark-fantasy epic across four kingdoms." },
+  { id: "g2", title: "Vector Siege", category: "Action", price: 29.99, shopifyUrl: "https://yourstore.myshopify.com/products/vector-siege", blurb: "Fast, brutal, wire-frame combat against rogue AI." },
+  { id: "g3", title: "Harborlight", category: "Indie", price: 14.99, shopifyUrl: "https://yourstore.myshopify.com/products/harborlight", blurb: "A quiet pixel-art story about a lighthouse keeper." },
+  { id: "g4", title: "Grid Zero", category: "Racing", price: 24.99, shopifyUrl: "https://yourstore.myshopify.com/products/grid-zero", blurb: "Neon street racing with rubber-band-free AI." },
+  { id: "g5", title: "Dominion Table", category: "Strategy", price: 34.99, shopifyUrl: "https://yourstore.myshopify.com/products/dominion-table", blurb: "Turn-based empire building, three factions deep." },
+  { id: "g6", title: "Fullcourt '99", category: "Sports", price: 19.99, shopifyUrl: "https://yourstore.myshopify.com/products/fullcourt-99", blurb: "Arcade basketball with a 90s cassette soundtrack." },
+];
+
+const COMMISSION_RATE = 0.05;
+const ADMIN_USER = "googi";
+const ADMIN_PASS = "buggi";
+
+function useSharedList(key, seed) {
+  const [items, setItems] = useState(seed);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await window.storage.get(key, true);
+        if (!cancelled && res && res.value) {
+          setItems(JSON.parse(res.value));
+        }
+      } catch (e) {
+        // no stored value yet - keep seed
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [key]);
+
+  const persist = useCallback(async (next) => {
+    setItems(next);
+    try {
+      await window.storage.set(key, JSON.stringify(next), true);
+    } catch (e) {
+      console.error("storage set failed", e);
+    }
+  }, [key]);
+
+  return [items, persist, loaded];
+}
+
+function Chip({ children, color, active, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className="px-3 py-1.5 rounded-full text-sm font-medium flex items-center gap-1.5 transition-all border"
+      style={{
+        borderColor: active ? color : COLORS.border,
+        background: active ? color + "22" : "transparent",
+        color: active ? color : COLORS.textDim,
+      }}
+    >
+      <span className="w-2 h-2 rounded-full" style={{ background: color }} />
+      {children}
+    </button>
+  );
+}
+
+function GameCard({ game }) {
+  const color = catColor(game.category);
+  return (
+    <div
+      className="rounded-lg overflow-hidden flex flex-col"
+      style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}` }}
+    >
+      <div className="flex">
+        <div style={{ width: 8, background: color }} />
+        <div className="p-4 flex-1 flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div
+                className="text-[10px] tracking-widest uppercase font-bold mb-1"
+                style={{ color }}
+              >
+                {game.category}
+              </div>
+              <h3 className="text-lg font-bold leading-snug" style={{ color: COLORS.text, fontFamily: "'Space Grotesk', sans-serif" }}>
+                {game.title}
+              </h3>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-xl font-bold" style={{ color: COLORS.gold, fontFamily: "'Space Grotesk', sans-serif" }}>
+                ${game.price.toFixed(2)}
+              </div>
+            </div>
+          </div>
+          <p className="text-sm" style={{ color: COLORS.textDim }}>{game.blurb}</p>
+          <a
+            href={game.shopifyUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-auto inline-flex items-center justify-center gap-2 rounded-md py-2 font-semibold text-sm transition-opacity hover:opacity-90"
+            style={{ background: COLORS.gold, color: "#1c1408" }}
+          >
+            Buy on Shopify <ExternalLink size={14} />
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StoreView({ games }) {
+  const [query, setQuery] = useState("");
+  const [activeCat, setActiveCat] = useState(null);
+
+  const filtered = games.filter((g) => {
+    const matchesQuery = g.title.toLowerCase().includes(query.toLowerCase());
+    const matchesCat = !activeCat || g.category === activeCat;
+    return matchesQuery && matchesCat;
+  });
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 py-8">
+      <div className="mb-8">
+        <h1
+          className="text-3xl md:text-4xl font-bold mb-2"
+          style={{ color: COLORS.text, fontFamily: "'Space Grotesk', sans-serif" }}
+        >
+          Pick your next cartridge.
+        </h1>
+        <p style={{ color: COLORS.textDim }}>Browse by genre, or search for a title.</p>
+      </div>
+
+      <div className="flex flex-col md:flex-row gap-3 md:items-center mb-6">
+        <div
+          className="flex items-center gap-2 rounded-md px-3 py-2 flex-1"
+          style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}` }}
+        >
+          <Search size={16} color={COLORS.textDim} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search games..."
+            className="bg-transparent outline-none w-full text-sm"
+            style={{ color: COLORS.text }}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-8">
+        <Chip color={COLORS.gold} active={!activeCat} onClick={() => setActiveCat(null)}>
+          All
+        </Chip>
+        {CATEGORIES.map((c) => (
+          <Chip
+            key={c.name}
+            color={c.color}
+            active={activeCat === c.name}
+            onClick={() => setActiveCat(activeCat === c.name ? null : c.name)}
+          >
+            {c.name}
+          </Chip>
+        ))}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="text-center py-16" style={{ color: COLORS.textDim }}>
+          <Gamepad2 className="mx-auto mb-3" size={32} />
+          Nothing matches that search yet.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filtered.map((g) => <GameCard key={g.id} game={g} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MarketplaceView({ items, addItem }) {
+  const [form, setForm] = useState({ title: "", price: "", seller: "", category: CATEGORIES[0].name, description: "" });
+  const [showForm, setShowForm] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = (e) => {
+    e.preventDefault();
+    const price = parseFloat(form.price);
+    if (!form.title.trim() || !form.seller.trim() || !price || price <= 0) {
+      setError("Fill in a title, seller name, and a price above $0.");
+      return;
+    }
+    addItem({
+      id: "m" + Date.now(),
+      title: form.title.trim(),
+      seller: form.seller.trim(),
+      category: form.category,
+      price,
+      description: form.description.trim(),
+    });
+    setForm({ title: "", price: "", seller: "", category: CATEGORIES[0].name, description: "" });
+    setShowForm(false);
+    setError("");
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 py-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+        <div>
+          <h1 className="text-3xl md:text-4xl font-bold mb-2" style={{ color: COLORS.text, fontFamily: "'Space Grotesk', sans-serif" }}>
+            Player marketplace.
+          </h1>
+          <p style={{ color: COLORS.textDim }}>
+            Buy and sell items directly with other players. A {(COMMISSION_RATE * 100).toFixed(0)}% platform fee applies to every listing.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowForm((s) => !s)}
+          className="inline-flex items-center gap-2 rounded-md px-4 py-2 font-semibold text-sm shrink-0 hover:opacity-90"
+          style={{ background: COLORS.teal, color: "#062420" }}
+        >
+          <Plus size={16} /> List an item
+        </button>
+      </div>
+
+      {showForm && (
+        <form
+          onSubmit={submit}
+          className="mb-8 rounded-lg p-5 grid grid-cols-1 md:grid-cols-2 gap-4"
+          style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}` }}
+        >
+          {error && (
+            <div className="md:col-span-2 flex items-center gap-2 text-sm rounded-md px-3 py-2" style={{ background: "#e0625c22", color: COLORS.danger }}>
+              <AlertCircle size={14} /> {error}
+            </div>
+          )}
+          <Field label="Item title">
+            <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
+              className="input" style={inputStyle} placeholder="e.g. Rare in-game skin" />
+          </Field>
+          <Field label="Your name">
+            <input value={form.seller} onChange={(e) => setForm({ ...form, seller: e.target.value })}
+              style={inputStyle} placeholder="Seller name" />
+          </Field>
+          <Field label="Price (USD)">
+            <input type="number" min="0.01" step="0.01" value={form.price}
+              onChange={(e) => setForm({ ...form, price: e.target.value })} style={inputStyle} placeholder="0.00" />
+          </Field>
+          <Field label="Category">
+            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} style={inputStyle}>
+              {CATEGORIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Description" full>
+            <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })}
+              style={{ ...inputStyle, minHeight: 70 }} placeholder="Condition, details, anything a buyer should know." />
+          </Field>
+          {form.price && !isNaN(parseFloat(form.price)) && (
+            <div className="md:col-span-2 text-xs rounded-md px-3 py-2" style={{ background: COLORS.surface2, color: COLORS.textDim }}>
+              You'll receive <strong style={{ color: COLORS.text }}>${(parseFloat(form.price) * (1 - COMMISSION_RATE)).toFixed(2)}</strong>{" "}
+              after the {(COMMISSION_RATE * 100).toFixed(0)}% platform fee (${(parseFloat(form.price) * COMMISSION_RATE).toFixed(2)}).
+            </div>
+          )}
+          <div className="md:col-span-2 flex gap-2 justify-end">
+            <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 rounded-md text-sm" style={{ color: COLORS.textDim }}>
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 rounded-md text-sm font-semibold" style={{ background: COLORS.teal, color: "#062420" }}>
+              Post listing
+            </button>
+          </div>
+        </form>
+      )}
+
+      {items.length === 0 ? (
+        <div className="text-center py-16" style={{ color: COLORS.textDim }}>
+          <Package className="mx-auto mb-3" size={32} />
+          No listings yet — be the first to sell something.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {items.map((it) => {
+            const color = catColor(it.category);
+            const youGet = it.price * (1 - COMMISSION_RATE);
+            return (
+              <div key={it.id} className="rounded-lg p-4 flex flex-col gap-2"
+                style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderLeft: `4px solid ${color}` }}>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] tracking-widest uppercase font-bold mb-1" style={{ color }}>{it.category}</div>
+                    <h3 className="font-bold" style={{ color: COLORS.text, fontFamily: "'Space Grotesk', sans-serif" }}>{it.title}</h3>
+                  </div>
+                  <div className="text-lg font-bold shrink-0" style={{ color: COLORS.teal }}>${it.price.toFixed(2)}</div>
+                </div>
+                {it.description && <p className="text-sm" style={{ color: COLORS.textDim }}>{it.description}</p>}
+                <div className="text-xs mt-1" style={{ color: COLORS.textDim }}>
+                  Sold by <strong style={{ color: COLORS.text }}>{it.seller}</strong> · seller nets ${youGet.toFixed(2)}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Field({ label, children, full }) {
+  return (
+    <label className={"flex flex-col gap-1 text-sm " + (full ? "md:col-span-2" : "")} style={{ color: COLORS.textDim }}>
+      {label}
+      {children}
+    </label>
+  );
+}
+
+const inputStyle = {
+  background: COLORS.surface2,
+  border: `1px solid ${COLORS.border}`,
+  borderRadius: 6,
+  padding: "8px 10px",
+  color: COLORS.text,
+  fontSize: 14,
+  outline: "none",
+};
+
+function AdminLogin({ onLogin }) {
+  const [user, setUser] = useState("");
+  const [pass, setPass] = useState("");
+  const [error, setError] = useState("");
+
+  const submit = (e) => {
+    e.preventDefault();
+    const u = user.trim();
+    const p = pass.trim();
+    if (u === ADMIN_USER && p === ADMIN_PASS) {
+      setError("");
+      onLogin();
+    } else {
+      setError("Incorrect username or password.");
+      setPass("");
+    }
+  };
+
+  const errorStyle = error ? { border: `1px solid ${COLORS.danger}` } : {};
+
+  return (
+    <div className="max-w-sm mx-auto px-4 py-20">
+      <div className="rounded-lg p-6" style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}` }}>
+        <div className="flex items-center gap-2 mb-1">
+          <Lock size={18} color={COLORS.gold} />
+          <h2 className="text-xl font-bold" style={{ color: COLORS.text, fontFamily: "'Space Grotesk', sans-serif" }}>Admin sign in</h2>
+        </div>
+        <p className="text-sm mb-5" style={{ color: COLORS.textDim }}>Manage the catalog and marketplace.</p>
+        <form onSubmit={submit} className="flex flex-col gap-3">
+          {error && (
+            <div className="flex items-center gap-2 text-sm rounded-md px-3 py-2" style={{ background: "#e0625c22", color: COLORS.danger }}>
+              <AlertCircle size={14} /> {error}
+            </div>
+          )}
+          <Field label="Username">
+            <input
+              value={user}
+              onChange={(e) => { setUser(e.target.value); if (error) setError(""); }}
+              onKeyDown={(e) => { if (e.key === "Enter") submit(e); }}
+              style={{ ...inputStyle, ...errorStyle }}
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </Field>
+          <Field label="Password">
+            <input
+              type="password"
+              value={pass}
+              onChange={(e) => { setPass(e.target.value); if (error) setError(""); }}
+              onKeyDown={(e) => { if (e.key === "Enter") submit(e); }}
+              style={{ ...inputStyle, ...errorStyle }}
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </Field>
+          <button type="submit" onClick={submit} className="mt-2 rounded-md py-2 font-semibold text-sm" style={{ background: COLORS.gold, color: "#1c1408" }}>
+            Sign in
+          </button>
+        </form>
+      </div>
+      <p className="text-xs mt-4 text-center" style={{ color: COLORS.textDim }}>
+        This is a demo login screen — see the note below the app for how to secure this for real use.
+      </p>
+    </div>
+  );
+}
+
+function AdminPanel({ games, setGames, items, setItems, onLogout }) {
+  const [tab, setTab] = useState("games");
+  const [editing, setEditing] = useState(null); // game id being edited
+  const [draft, setDraft] = useState({});
+  const [newGame, setNewGame] = useState({ title: "", category: CATEGORIES[0].name, price: "", shopifyUrl: "", blurb: "" });
+  const [showNew, setShowNew] = useState(false);
+
+  const startEdit = (g) => { setEditing(g.id); setDraft({ ...g }); };
+  const saveEdit = () => {
+    setGames(games.map((g) => g.id === editing ? { ...draft, price: parseFloat(draft.price) } : g));
+    setEditing(null);
+  };
+  const removeGame = (id) => setGames(games.filter((g) => g.id !== id));
+
+  const addGame = (e) => {
+    e.preventDefault();
+    const price = parseFloat(newGame.price);
+    if (!newGame.title.trim() || !price || price <= 0 || !newGame.shopifyUrl.trim()) return;
+    setGames([...games, { ...newGame, id: "g" + Date.now(), price }]);
+    setNewGame({ title: "", category: CATEGORIES[0].name, price: "", shopifyUrl: "", blurb: "" });
+    setShowNew(false);
+  };
+
+  const removeListing = (id) => setItems(items.filter((it) => it.id !== id));
+
+  const totalListingsValue = items.reduce((sum, it) => sum + it.price, 0);
+  const potentialCommission = totalListingsValue * COMMISSION_RATE;
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 py-8">
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-2">
+          <ShieldCheck color={COLORS.gold} size={20} />
+          <h1 className="text-2xl font-bold" style={{ color: COLORS.text, fontFamily: "'Space Grotesk', sans-serif" }}>Admin panel</h1>
+        </div>
+        <button onClick={onLogout} className="inline-flex items-center gap-2 text-sm px-3 py-1.5 rounded-md" style={{ color: COLORS.textDim, border: `1px solid ${COLORS.border}` }}>
+          <LogOut size={14} /> Log out
+        </button>
+      </div>
+
+      <div className="flex gap-2 mb-6">
+        <TabBtn active={tab === "games"} onClick={() => setTab("games")}>Manage games</TabBtn>
+        <TabBtn active={tab === "market"} onClick={() => setTab("market")}>Marketplace listings</TabBtn>
+      </div>
+
+      {tab === "games" && (
+        <div>
+          <button onClick={() => setShowNew((s) => !s)} className="inline-flex items-center gap-2 rounded-md px-4 py-2 font-semibold text-sm mb-4 hover:opacity-90"
+            style={{ background: COLORS.gold, color: "#1c1408" }}>
+            <Plus size={16} /> Add game
+          </button>
+
+          {showNew && (
+            <form onSubmit={addGame} className="mb-6 rounded-lg p-5 grid grid-cols-1 md:grid-cols-2 gap-4" style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}` }}>
+              <Field label="Title">
+                <input value={newGame.title} onChange={(e) => setNewGame({ ...newGame, title: e.target.value })} style={inputStyle} />
+              </Field>
+              <Field label="Category">
+                <select value={newGame.category} onChange={(e) => setNewGame({ ...newGame, category: e.target.value })} style={inputStyle}>
+                  {CATEGORIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                </select>
+              </Field>
+              <Field label="Price (USD)">
+                <input type="number" min="0.01" step="0.01" value={newGame.price} onChange={(e) => setNewGame({ ...newGame, price: e.target.value })} style={inputStyle} />
+              </Field>
+              <Field label="Shopify product link">
+                <input value={newGame.shopifyUrl} onChange={(e) => setNewGame({ ...newGame, shopifyUrl: e.target.value })} style={inputStyle} placeholder="https://yourstore.myshopify.com/products/..." />
+              </Field>
+              <Field label="Short description" full>
+                <textarea value={newGame.blurb} onChange={(e) => setNewGame({ ...newGame, blurb: e.target.value })} style={{ ...inputStyle, minHeight: 60 }} />
+              </Field>
+              <div className="md:col-span-2 flex gap-2 justify-end">
+                <button type="button" onClick={() => setShowNew(false)} className="px-4 py-2 rounded-md text-sm" style={{ color: COLORS.textDim }}>Cancel</button>
+                <button type="submit" className="px-4 py-2 rounded-md text-sm font-semibold" style={{ background: COLORS.gold, color: "#1c1408" }}>Save game</button>
+              </div>
+            </form>
+          )}
+
+          <div className="flex flex-col gap-3">
+            {games.map((g) => (
+              <div key={g.id} className="rounded-lg p-4" style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderLeft: `4px solid ${catColor(g.category)}` }}>
+                {editing === g.id ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <Field label="Title">
+                      <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} style={inputStyle} />
+                    </Field>
+                    <Field label="Category">
+                      <select value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} style={inputStyle}>
+                        {CATEGORIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Price (USD)">
+                      <input type="number" min="0.01" step="0.01" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} style={inputStyle} />
+                    </Field>
+                    <Field label="Shopify product link">
+                      <input value={draft.shopifyUrl} onChange={(e) => setDraft({ ...draft, shopifyUrl: e.target.value })} style={inputStyle} />
+                    </Field>
+                    <Field label="Short description" full>
+                      <textarea value={draft.blurb} onChange={(e) => setDraft({ ...draft, blurb: e.target.value })} style={{ ...inputStyle, minHeight: 60 }} />
+                    </Field>
+                    <div className="md:col-span-2 flex gap-2 justify-end">
+                      <button onClick={() => setEditing(null)} className="px-4 py-2 rounded-md text-sm" style={{ color: COLORS.textDim }}>Cancel</button>
+                      <button onClick={saveEdit} className="px-4 py-2 rounded-md text-sm font-semibold" style={{ background: COLORS.gold, color: "#1c1408" }}>Save changes</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[10px] tracking-widest uppercase font-bold mb-1" style={{ color: catColor(g.category) }}>{g.category}</div>
+                      <div className="font-bold" style={{ color: COLORS.text, fontFamily: "'Space Grotesk', sans-serif" }}>{g.title} — ${g.price.toFixed(2)}</div>
+                      <a href={g.shopifyUrl} target="_blank" rel="noopener noreferrer" className="text-xs break-all inline-flex items-center gap-1" style={{ color: COLORS.textDim }}>
+                        {g.shopifyUrl} <ExternalLink size={10} />
+                      </a>
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button onClick={() => startEdit(g)} className="inline-flex items-center gap-1 text-sm px-3 py-1.5 rounded-md" style={{ border: `1px solid ${COLORS.border}`, color: COLORS.text }}>
+                        <Pencil size={14} /> Edit
+                      </button>
+                      <button onClick={() => removeGame(g.id)} className="inline-flex items-center gap-1 text-sm px-3 py-1.5 rounded-md" style={{ border: `1px solid ${COLORS.border}`, color: COLORS.danger }}>
+                        <Trash2 size={14} /> Delete
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === "market" && (
+        <div>
+          <div className="rounded-lg p-4 mb-5 flex items-center gap-3" style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}` }}>
+            <Coins color={COLORS.teal} size={20} />
+            <div>
+              <div className="text-sm" style={{ color: COLORS.textDim }}>Active listings total ${totalListingsValue.toFixed(2)} — at {(COMMISSION_RATE * 100).toFixed(0)}% commission that's</div>
+              <div className="text-lg font-bold" style={{ color: COLORS.teal, fontFamily: "'Space Grotesk', sans-serif" }}>${potentialCommission.toFixed(2)} in potential fees</div>
+            </div>
+          </div>
+          <div className="flex flex-col gap-3">
+            {items.length === 0 && <div className="text-sm" style={{ color: COLORS.textDim }}>No listings yet.</div>}
+            {items.map((it) => (
+              <div key={it.id} className="rounded-lg p-4 flex items-center justify-between gap-3" style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderLeft: `4px solid ${catColor(it.category)}` }}>
+                <div>
+                  <div className="text-[10px] tracking-widest uppercase font-bold mb-1" style={{ color: catColor(it.category) }}>{it.category}</div>
+                  <div className="font-bold" style={{ color: COLORS.text, fontFamily: "'Space Grotesk', sans-serif" }}>{it.title} — ${it.price.toFixed(2)}</div>
+                  <div className="text-xs" style={{ color: COLORS.textDim }}>Seller: {it.seller} · Fee: ${(it.price * COMMISSION_RATE).toFixed(2)}</div>
+                </div>
+                <button onClick={() => removeListing(it.id)} className="inline-flex items-center gap-1 text-sm px-3 py-1.5 rounded-md shrink-0" style={{ border: `1px solid ${COLORS.border}`, color: COLORS.danger }}>
+                  <Trash2 size={14} /> Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Logo({ size = 28 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect width="512" height="512" rx="96" fill={COLORS.surface2} />
+      <path d="M146 196h220c46 0 79 44 68 89l-18 74c-8 33-46 47-71 26l-30-25c-15-13-37-13-52 0l-30 25c-25 21-63 7-71-26l-18-74c-11-45 22-89 68-89Z" fill={COLORS.gold} />
+      <rect x="196" y="252" width="20" height="56" rx="4" fill="#1c1408" />
+      <rect x="178" y="270" width="56" height="20" rx="4" fill="#1c1408" />
+      <circle cx="332" cy="256" r="12" fill={COLORS.teal} />
+      <circle cx="360" cy="284" r="12" fill="#1c1408" />
+      <circle cx="332" cy="312" r="12" fill="#1c1408" />
+      <circle cx="304" cy="284" r="12" fill="#1c1408" />
+    </svg>
+  );
+}
+
+function TabBtn({ active, children, onClick }) {
+  return (
+    <button onClick={onClick} className="px-4 py-2 rounded-md text-sm font-semibold"
+      style={{ background: active ? COLORS.surface2 : "transparent", color: active ? COLORS.text : COLORS.textDim, border: `1px solid ${active ? COLORS.border : "transparent"}` }}>
+      {children}
+    </button>
+  );
+}
+
+export default function App() {
+  const [games, setGames, gamesLoaded] = useSharedList("games", SEED_GAMES);
+  const [items, setItems, itemsLoaded] = useSharedList("marketplace-items", []);
+  const [view, setView] = useState("store");
+  const [adminAuthed, setAdminAuthed] = useState(false);
+
+  const addListing = (item) => setItems([item, ...items]);
+
+  return (
+    <div style={{ minHeight: "100vh", background: COLORS.bg, fontFamily: "'Inter', sans-serif" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap');
+        * { box-sizing: border-box; }
+        body { margin: 0; }
+        input:focus, select:focus, textarea:focus { border-color: ${COLORS.gold} !important; }
+      `}</style>
+
+      <header style={{ borderBottom: `1px solid ${COLORS.border}`, background: COLORS.bg }} className="sticky top-0 z-10">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Logo size={30} />
+            <span className="font-bold text-lg" style={{ color: COLORS.text, fontFamily: "'Space Grotesk', sans-serif" }}>CARTRIDGE</span>
+          </div>
+          <nav className="flex items-center gap-1">
+            <NavBtn active={view === "store"} onClick={() => setView("store")} icon={<Store size={15} />}>Store</NavBtn>
+            <NavBtn active={view === "market"} onClick={() => setView("market")} icon={<Tag size={15} />}>Marketplace</NavBtn>
+            <NavBtn active={view === "admin"} onClick={() => setView("admin")} icon={<Lock size={15} />}>Admin</NavBtn>
+          </nav>
+        </div>
+      </header>
+
+      {view === "store" && <StoreView games={games} />}
+      {view === "market" && <MarketplaceView items={items} addItem={addListing} />}
+      {view === "admin" && (
+        adminAuthed
+          ? <AdminPanel games={games} setGames={setGames} items={items} setItems={setItems} onLogout={() => setAdminAuthed(false)} />
+          : <AdminLogin onLogin={() => setAdminAuthed(true)} />
+      )}
+
+      <footer className="max-w-6xl mx-auto px-4 py-10 text-xs" style={{ color: COLORS.textDim }}>
+        Demo storefront — catalog and listings are shared and saved automatically.
+      </footer>
+    </div>
+  );
+}
+
+function NavBtn({ active, children, icon, onClick }) {
+  return (
+    <button onClick={onClick} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium"
+      style={{ background: active ? COLORS.surface : "transparent", color: active ? COLORS.text : COLORS.textDim }}>
+      {icon} {children}
+    </button>
+  );
+}
